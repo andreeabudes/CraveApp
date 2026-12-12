@@ -28,7 +28,7 @@ export async function showDetails(attributes, { focusReview = false } = {}) {
 
   document.getElementById("closeDetails").onclick = closeDetails;
 
-  const reviews = await getReviews(a.__OBJECTID);
+  const reviews = await getReviews(a.id ?? a.__OBJECTID);
   document.getElementById("reviews").innerHTML = reviews
     .map((r) => `<li><b>${r.user}</b> ${"★".repeat(r.rating)}<br>${r.comment}</li>`)
     .join("");
