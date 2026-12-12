@@ -10,7 +10,9 @@ import Popup from "@arcgis/core/widgets/Popup";
 import { setupNeighborhoodPopup } from "./neighborhoodPopup.js";
 import { setupMapClick } from "./mapClick.js";
 import { neighborhoodsGroup, neighborhoodsOutlineLayer } from "./neighbourhoods.js";
-import { restaurantsLayer } from "./restaurants.js";
+import { restaurantsLayer, restaurantsReady } from "./restaurants.js";
+import { radiusLayer, runRadiusSearch, clearRadiusSearch } from "./radiusSearch.js";
+import { polygonLayer, setupPolygonSearch } from "./polygonSearch.js";
 import { setupLayout } from "./layout.js";
 import { setupWidgets } from "./widgets.js";
 import { setupFilters, applyFilters } from "./filters.js";
@@ -22,7 +24,6 @@ import { toggleFavorite } from "./favoriteButton.js";
 
 esriConfig.apiKey = import.meta.env.VITE_ARCGIS_API_KEY;
 
-//debug afiseaza orice eroare direct pe ecran
 window.addEventListener("error", (event) => {
   const errBox = document.createElement("div");
   errBox.style.cssText = "position:fixed;top:0;left:0;right:0;background:#d90429;color:#fff;padding:12px;z-index:9999;font-family:monospace;";
@@ -42,17 +43,16 @@ const view = new MapView({
     dockOptions: { buttonEnabled: false },
     visibleElements: { heading: false, closeButton: false, collapseButton: false, featureNavigation: false, actionBar: false }
   })
-})
+});
 
-map.addMany([neighborhoodsGroup, neighborhoodsOutlineLayer, restaurantsLayer]);
+map.addMany([neighborhoodsGroup, neighborhoodsOutlineLayer, polygonLayer, radiusLayer, restaurantsLayer]);
 
 setupPages();
 setupLayout((page) => {
   if (page === "profil") loadProfilePage();
-  // primul lucru dupa login: recomandarea zilei
   if (page === "harta" && sessionStorage.getItem("crave.showRecommendation")) {
     sessionStorage.removeItem("crave.showRecommendation");
-    showRecommendation(view, restaurantsLayer);
+    restaurantsReady.then(() => showRecommendation(view, restaurantsLayer));
   }
 });
 setupWidgets(view, restaurantsLayer);
@@ -61,18 +61,149 @@ const neighborhoodsLayer = neighborhoodsGroup.layers.find((layer) => layer.title
 setupNeighborhoodPopup(neighborhoodsLayer, restaurantsLayer);
 setupMapClick(view, restaurantsLayer, neighborhoodsLayer);
 
-// filtre - layer + lista din stânga
-setupFilters(async (filters) => {
-  applyFilters(restaurantsLayer, filters);
-  await refreshResults(view, restaurantsLayer);
-});
-restaurantsLayer.when(() => refreshResults(view, restaurantsLayer));
+// stare filtre spațiale (rază și poligon)
+let radiusCenter = null;
+let activePolygon = null;
+let pickClickHandle = null;
 
-// butoanele din popup
+function cancelPickMode() {
+  pickClickHandle?.remove();
+  pickClickHandle = null;
+  view.cravePickMode = false;
+  if (view.container) view.container.style.cursor = "";
+}
+
+async function runAllFilters(filters) {
+  let radiusIds = null;
+  let distanceById = null;
+
+  if (radiusCenter) {
+    const res = await runRadiusSearch(view, {
+      lat: radiusCenter.lat,
+      lng: radiusCenter.lng,
+      radiusKm: filters.radiusKm
+    });
+    radiusIds = res.ids;
+    distanceById = res.distanceById;
+  }
+
+  await applyFilters(restaurantsLayer, filters, {
+    radiusIds,
+    polygonGeometry: activePolygon
+  });
+  await refreshResults(view, restaurantsLayer, distanceById);
+}
+
+const polygonApi = setupPolygonSearch(view, {
+  async onPolygonDrawn(geometry) {
+    radiusCenter = null;
+    clearRadiusSearch();
+    filtersApi.setRadiusStatus("Alege un punct pentru căutare pe rază");
+
+    activePolygon = geometry;
+    filtersApi.setPolygonStatus("Zonă desenată activă");
+    await runAllFilters(filtersApi.currentFilters());
+  },
+  onCancel() {
+    if (!activePolygon) {
+      filtersApi.setPolygonStatus("Desenează o zonă sau alege un cartier de pe hartă");
+    }
+  }
+});
+
+const filtersApi = setupFilters(runAllFilters, {
+  onPickOnMap(_filters, setStatus) {
+    polygonApi.cancelDrawing();
+    cancelPickMode();
+    view.cravePickMode = true;
+    view.container.style.cursor = "crosshair";
+    setStatus("Dă click pe hartă pentru a alege centrul...");
+    document.getElementById("sidebar").classList.remove("open");
+
+    pickClickHandle = view.on("click", async (event) => {
+      event.stopPropagation();
+      view.closePopup();
+      pickClickHandle?.remove();
+      pickClickHandle = null;
+      if (view.container) view.container.style.cursor = "";
+      setTimeout(() => {
+        view.cravePickMode = false;
+      }, 0);
+
+      activePolygon = null;
+      polygonApi.clearPolygon();
+      filtersApi.setPolygonStatus("Desenează o zonă sau alege un cartier de pe hartă");
+
+      radiusCenter = { lat: event.mapPoint.latitude, lng: event.mapPoint.longitude };
+      setStatus(`Punct activ (${radiusCenter.lat.toFixed(4)}, ${radiusCenter.lng.toFixed(4)})`);
+      await runAllFilters(filtersApi.currentFilters());
+    });
+  },
+
+  onUseMyLocation(_filters, setStatus) {
+    polygonApi.cancelDrawing();
+    cancelPickMode();
+    if (!navigator.geolocation) {
+      setStatus("Browserul nu suportă localizarea. Alege punct pe hartă.");
+      return;
+    }
+    setStatus("Se obține locația...");
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        activePolygon = null;
+        polygonApi.clearPolygon();
+        filtersApi.setPolygonStatus("Desenează o zonă sau alege un cartier de pe hartă");
+
+        radiusCenter = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setStatus(`Locația ta (${radiusCenter.lat.toFixed(4)}, ${radiusCenter.lng.toFixed(4)})`);
+        await runAllFilters(filtersApi.currentFilters());
+      },
+      () => setStatus("Nu s-a putut obține locația. Folosește „Punct pe hartă”.")
+    );
+  },
+
+  onDrawPolygon(setStatus) {
+    cancelPickMode();
+    setStatus("Click pe hartă pentru colțuri, dublu-click ca să închizi zona...");
+    document.getElementById("sidebar").classList.remove("open");
+    polygonApi.startDrawing();
+  },
+
+  async onClearPolygon(setStatus) {
+    activePolygon = null;
+    polygonApi.clearPolygon();
+    setStatus("Desenează o zonă sau alege un cartier de pe hartă");
+    await runAllFilters(filtersApi.currentFilters());
+  },
+
+  onReset() {
+    cancelPickMode();
+    radiusCenter = null;
+    activePolygon = null;
+    clearRadiusSearch();
+    polygonApi.clearPolygon();
+  }
+});
+
+restaurantsReady.then(() => refreshResults(view, restaurantsLayer));
+
 document.addEventListener("crave-action", async (event) => {
   const { action, graphic, button } = event.detail;
   if (action === "detalii") showDetails(graphic.attributes);
   if (action === "recenzie") showDetails(graphic.attributes, { focusReview: true });
   if (action === "favorit") await toggleFavorite(button, graphic);
   if (action === "inchide") view.closePopup();
+
+  if (action === "filtreaza-cartier") {
+    view.closePopup();
+    cancelPickMode();
+    radiusCenter = null;
+    clearRadiusSearch();
+    filtersApi.setRadiusStatus("Alege un punct pentru căutare pe rază");
+
+    activePolygon = graphic.geometry;
+    await polygonApi.showPolygon(graphic.geometry);
+    filtersApi.setPolygonStatus(`Cartier activ: ${graphic.attributes.name}`);
+    await runAllFilters(filtersApi.currentFilters());
+  }
 });
