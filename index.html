@@ -1,13 +1,90 @@
 <!doctype html>
-<html lang="en">
+<html lang="ro">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>crave-frontend</title>
+    <title>Crave</title>
   </head>
   <body>
-    <div id="viewDiv"></div>
+    <!-- Bara de sus: logo (stanga), Search + meniul utilizatorului (dreapta) -->
+    <header class="navbar">
+      <a href="#/harta" class="brand">Crave</a>
+      <button id="filtersToggle" class="btn" type="button">☰ Filtre</button>
+      <button id="listToggle" class="btn" type="button">🍽 Restaurante</button>
+      <div id="searchBox" class="search-box"></div>
+      <div id="userMenu" class="user-menu"></div>
+    </header>
+
+    <!-- Pagina HARTA -->
+    <main id="page-harta" class="page page-map" hidden>
+      <aside class="sidebar" id="sidebar">
+        <section id="filters"></section>
+        <section>
+          <h2>Top 5 pentru tine</h2>
+          <p class="muted">Recomandările Crave Score apar aici</p>
+        </section>
+      </aside>
+      <aside class="list-panel" id="listPanel">
+        <h2>Restaurante <span id="resultsCount" class="muted"></span></h2>
+        <ul id="resultsList" class="results"></ul>
+      </aside>
+      <div id="viewDiv"></div>
+      <aside class="details-panel" id="details"></aside>
+    </main>
+
+    <!-- Pagina LOGIN (primul ecran) -->
+    <main id="page-login" class="page page-form" hidden>
+      <h1 class="logo-big">Crave</h1>
+      <form class="card" id="loginForm">
+        <h1>Autentificare</h1>
+        <label>Email <input type="email" name="email" required /></label>
+        <label>Parolă <input type="password" name="password" required /></label>
+        <p class="form-error" hidden></p>
+        <button type="submit" class="btn">Intră în cont</button>
+        <p>Nu ai cont? <a href="#/register">Creează unul</a></p>
+      </form>
+    </main>
+
+    <!-- Pagina REGISTER -->
+    <main id="page-register" class="page page-form" hidden>
+      <form class="card" id="registerForm">
+        <h1>Cont nou</h1>
+        <label>Nume <input name="name" required /></label>
+        <label>Email <input type="email" name="email" required /></label>
+        <label>Parolă <input type="password" name="password" minlength="6" required /></label>
+        <label>Confirmă parola <input type="password" name="confirm" required /></label>
+        <p class="form-error" hidden></p>
+        <button type="submit" class="btn">Creează contul</button>
+        <p>Ai deja cont? <a href="#/login">Autentifică-te</a></p>
+      </form>
+    </main>
+
+    <!-- Pagina PROFIL -->
+    <main id="page-profil" class="page page-form" hidden>
+      <div class="card">
+        <form id="profileForm">
+          <h1>Profilul meu</h1>
+          <label>Nume <input name="name" /></label>
+          <label>Preț maxim
+            <select name="max_price_level">
+              <option value="">Oricare</option>
+              <option value="1">$ (ieftin)</option>
+              <option value="2">$$ (mediu)</option>
+              <option value="3">$$$ (scump)</option>
+            </select>
+          </label>
+          <label>Rază de căutare (km) <input type="number" name="radius_km" min="0.5" step="0.5" /></label>
+          <button type="submit" class="btn">Salvează preferințele</button>
+          <span id="profileSaved" class="muted" hidden>Salvat ✓</span>
+        </form>
+        <h2>Restaurante favorite</h2>
+        <ul id="favoritesList"></ul>
+        <h2>Propunerile mele</h2>
+        <ul id="proposalsList"></ul>
+      </div>
+    </main>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
