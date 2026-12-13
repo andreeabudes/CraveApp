@@ -17,10 +17,12 @@ import { setupLayout } from "./layout.js";
 import { setupWidgets } from "./widgets.js";
 import { setupFilters, applyFilters } from "./filters.js";
 import { refreshResults } from "./resultsList.js";
-import { showDetails } from "./detailsPanel.js";
+import { showDetails, closeDetails } from "./detailsPanel.js";
 import { setupPages, loadProfilePage } from "./pages.js";
 import { showRecommendation } from "./recommendation.js";
 import { toggleFavorite } from "./favoriteButton.js";
+import { initAuth } from "./api.js";
+import { safeSession } from "./safeStorage.js";
 
 esriConfig.apiKey = import.meta.env.VITE_ARCGIS_API_KEY;
 
@@ -32,12 +34,12 @@ window.addEventListener("error", (event) => {
 });
 
 const map = new Map({ basemap: "arcgis/streets" });
+const INITIAL_VIEW = { center: [26.1025, 44.4268], zoom: 12 };
 
 const view = new MapView({
   container: "viewDiv",
   map,
-  center: [26.1025, 44.4268],
-  zoom: 12,
+  ...INITIAL_VIEW,
   popup: new Popup({
     dockEnabled: false,
     dockOptions: { buttonEnabled: false },
@@ -47,21 +49,24 @@ const view = new MapView({
 
 map.addMany([neighborhoodsGroup, neighborhoodsOutlineLayer, polygonLayer, radiusLayer, restaurantsLayer]);
 
-setupPages();
-setupLayout((page) => {
-  if (page === "profil") loadProfilePage();
-  if (page === "harta" && sessionStorage.getItem("crave.showRecommendation")) {
-    sessionStorage.removeItem("crave.showRecommendation");
-    restaurantsReady.then(() => showRecommendation(view, restaurantsLayer));
-  }
+// Paginile se afiseaza doar dupa ce stim daca exista o sesiune Supabase salvata
+initAuth().finally(() => {
+  setupPages();
+  setupLayout((page) => {
+    if (page === "profil") loadProfilePage();
+    if (page === "harta" && safeSession.get("crave.showRecommendation")) {
+      safeSession.remove("crave.showRecommendation");
+      restaurantsReady.then(() => showRecommendation(view, restaurantsLayer));
+    }
+  });
 });
-setupWidgets(view, restaurantsLayer);
+const widgets = setupWidgets(view, restaurantsLayer);
 
 const neighborhoodsLayer = neighborhoodsGroup.layers.find((layer) => layer.title === "Cartiere București");
 setupNeighborhoodPopup(neighborhoodsLayer, restaurantsLayer);
 setupMapClick(view, restaurantsLayer, neighborhoodsLayer);
 
-// stare filtre spațiale (rază și poligon)
+// stare filtre spatiale (raza si poligon)
 let radiusCenter = null;
 let activePolygon = null;
 let pickClickHandle = null;
@@ -186,6 +191,24 @@ const filtersApi = setupFilters(runAllFilters, {
 });
 
 restaurantsReady.then(() => refreshResults(view, restaurantsLayer));
+
+// La login / delogare harta revine la starea initiala
+async function resetMapState() {
+  view.closePopup();
+  closeDetails();
+  polygonApi.cancelDrawing();
+  widgets.search.clear();
+  document.querySelector(".recommendation")?.remove();
+  document.getElementById("sidebar").classList.remove("open");
+  document.getElementById("listPanel").classList.remove("open");
+  view.goTo(INITIAL_VIEW, { animate: false }).catch(() => {});
+  await restaurantsReady;
+  await filtersApi.reset();
+}
+
+document.addEventListener("crave-session-changed", () => {
+  resetMapState().catch((err) => console.error(err));
+});
 
 document.addEventListener("crave-action", async (event) => {
   const { action, graphic, button } = event.detail;

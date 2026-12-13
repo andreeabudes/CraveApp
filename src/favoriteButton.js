@@ -14,8 +14,15 @@ function setFavoriteLook(button, favorite) {
 
 export async function toggleFavorite(button, graphic) {
   const id = graphic.attributes.id ?? graphic.getObjectId();
-  const favorite = await isFavorite(id);
-  if (favorite) await removeFavorite(id);
-  else await addFavorite({ id, name: graphic.attributes.name });
-  setFavoriteLook(button, !favorite);
+  button.disabled = true;
+  try {
+    const favorite = await isFavorite(id);
+    if (favorite) await removeFavorite(id);
+    else await addFavorite({ id, name: graphic.attributes.name });
+    setFavoriteLook(button, !favorite);
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    button.disabled = false;
+  }
 }
