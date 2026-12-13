@@ -151,7 +151,8 @@ export function setupFilters(
     onChange(currentFilters());
   };
 
-  el.querySelector("#resetFilters").onclick = () => {
+  // aduce filtrele la valorile initiale (butonul "Reseteaza" si schimbarea contului)
+  const reset = () => {
     form.reset();
     minRating = 0;
     paintStars();
@@ -159,10 +160,12 @@ export function setupFilters(
     setRadiusStatus("Alege un punct pentru căutare pe rază");
     setPolygonStatus("Desenează o zonă sau alege un cartier de pe hartă");
     onReset?.();
-    onChange(currentFilters());
+    return onChange(currentFilters());
   };
 
-  return { currentFilters, setRadiusStatus, setPolygonStatus };
+  el.querySelector("#resetFilters").onclick = reset;
+
+  return { currentFilters, setRadiusStatus, setPolygonStatus, reset };
 }
 
 export async function applyFilters(
